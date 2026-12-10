@@ -1,0 +1,4 @@
+pandas
+SQLAlchemy
+pyodbc
+pytest
