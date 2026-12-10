@@ -8,7 +8,7 @@ Each parametrised test:
   4. Runs a second load to verify idempotency (same counts, no PK violations).
 
 Run with:
-    OED_DB_PASSWORD=<pw> pytest SQL/tests/ -v
+    OED_DB_PASSWORD=<pw> OED_VALIDATION_DIR=<OasisLMF>/validation pytest SQL/tests/ -v
 """
 
 import pandas as pd
@@ -16,7 +16,7 @@ import pytest
 from pathlib import Path
 from sqlalchemy import text
 
-from .conftest import VALIDATION_DIR, TEST_CASES
+from .conftest import TEST_CASES
 
 
 # ---------------------------------------------------------------------------
@@ -68,17 +68,17 @@ def _counts(engine) -> dict:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize('case', TEST_CASES)
-def test_load_completes(case, engine):
+def test_load_completes(case, engine, validation_dir):
     """usp_Database_Load must return 'Done' for every validation case."""
-    case_dir = VALIDATION_DIR / case
+    case_dir = validation_dir / case
     rows, _, _ = _load_case(case_dir, engine)
     assert rows == [('Done',)], f"Unexpected result: {rows}"
 
 
 @pytest.mark.parametrize('case', TEST_CASES)
-def test_location_count(case, engine):
+def test_location_count(case, engine, validation_dir):
     """Distinct locations in normalised table must match distinct rows in source CSV."""
-    case_dir = VALIDATION_DIR / case
+    case_dir = validation_dir / case
     _load_case(case_dir, engine)
 
     df_loc = pd.read_csv(case_dir / 'location.csv')
@@ -93,9 +93,9 @@ def test_location_count(case, engine):
 
 
 @pytest.mark.parametrize('case', TEST_CASES)
-def test_account_count(case, engine):
+def test_account_count(case, engine, validation_dir):
     """Distinct accounts in normalised table must match distinct rows in source CSV."""
-    case_dir = VALIDATION_DIR / case
+    case_dir = validation_dir / case
     _load_case(case_dir, engine)
 
     df_acc = pd.read_csv(case_dir / 'account.csv')
@@ -110,9 +110,9 @@ def test_account_count(case, engine):
 
 
 @pytest.mark.parametrize('case', TEST_CASES)
-def test_ri_loaded_when_present(case, engine):
+def test_ri_loaded_when_present(case, engine, validation_dir):
     """RI cases must have rows in ReinsInfo and ReinsScope; non-RI cases must have none."""
-    case_dir = VALIDATION_DIR / case
+    case_dir = validation_dir / case
     _load_case(case_dir, engine)
 
     has_ri = (case_dir / 'ri_info.csv').exists()
@@ -127,9 +127,9 @@ def test_ri_loaded_when_present(case, engine):
 
 
 @pytest.mark.parametrize('case', TEST_CASES)
-def test_idempotent(case, engine):
+def test_idempotent(case, engine, validation_dir):
     """Running usp_Database_Load twice must produce identical row counts."""
-    case_dir = VALIDATION_DIR / case
+    case_dir = validation_dir / case
     _load_case(case_dir, engine)
     counts_first = _counts(engine)
 
@@ -146,9 +146,9 @@ def test_idempotent(case, engine):
 @pytest.mark.parametrize('case', [
     c for c in TEST_CASES if 'step' in c
 ])
-def test_step_policy_loaded(case, engine):
+def test_step_policy_loaded(case, engine, validation_dir):
     """Step-function cases must populate the StepPolicy table."""
-    case_dir = VALIDATION_DIR / case
+    case_dir = validation_dir / case
     _load_case(case_dir, engine)
     counts = _counts(engine)
     assert counts['StepPolicy'] > 0, f"{case}: expected StepPolicy rows"

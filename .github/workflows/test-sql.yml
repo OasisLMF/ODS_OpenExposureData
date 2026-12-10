@@ -1,0 +1,88 @@
+name: SQL Server Load Test
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - 'SQL/**'
+      - '.github/workflows/test-sql.yml'
+  pull_request:
+    paths:
+      - 'SQL/**'
+      - '.github/workflows/test-sql.yml'
+  workflow_dispatch:
+    inputs:
+      oasislmf_ref:
+        description: "OasisLMF git ref to take validation cases from"
+        required: false
+        default: main
+
+jobs:
+  load-test:
+    name: Load OED into SQL Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      # Throwaway password for the CI-only container below.
+      OED_DB_PASSWORD: Oed_Ci_Test_1!
+      OED_DB_HOST: localhost
+      OED_DB_PORT: 1433
+      OED_VALIDATION_DIR: ${{ github.workspace }}/OasisLMF/validation
+
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Oed_Ci_Test_1!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 20s
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout OasisLMF validation cases
+        uses: actions/checkout@v4
+        with:
+          repository: OasisLMF/OasisLMF
+          ref: ${{ inputs.oasislmf_ref || 'main' }}
+          path: OasisLMF
+          sparse-checkout: validation
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ODBC Driver 18 for SQL Server
+        run: |
+          if odbcinst -q -d -n "ODBC Driver 18 for SQL Server" >/dev/null 2>&1; then
+            echo "ODBC Driver 18 already installed"
+          else
+            curl -sSL -O https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb
+            sudo dpkg -i packages-microsoft-prod.deb
+            sudo apt-get update
+            sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 unixodbc-dev
+          fi
+
+      - name: Deploy OED schema
+        # Uses the sqlcmd shipped in the SQL Server container.
+        run: |
+          docker cp SQL/SQL_Scripts/DatabaseProjectOED.sql ${{ job.services.mssql.id }}:/tmp/schema.sql
+          docker exec ${{ job.services.mssql.id }} /opt/mssql-tools18/bin/sqlcmd \
+            -C -S localhost -U sa -P "$OED_DB_PASSWORD" -b -i /tmp/schema.sql
+
+      - name: Install test dependencies
+        run: pip install -r SQL/tests/requirements.txt
+
+      - name: Run SQL load tests
+        run: pytest -v -rs SQL/tests

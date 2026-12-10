@@ -12,7 +12,6 @@ The output files can be diff'd against the originals to verify round-trip
 fidelity for every column that the schema recognises.
 """
 
-import os
 import sys
 import argparse
 from pathlib import Path
@@ -20,16 +19,15 @@ from pathlib import Path
 import pandas as pd
 from sqlalchemy import create_engine, text
 
+from oed_db import connection_url
+
 
 def get_engine():
-    password = os.environ.get('OED_DB_PASSWORD')
-    if not password:
-        sys.exit('Set OED_DB_PASSWORD before running')
-    conn_str = (
-        f"mssql+pyodbc://sa:{password}@localhost:1433/OED?"
-        "driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
-    )
-    return create_engine(conn_str, fast_executemany=True)
+    try:
+        url = connection_url()
+    except RuntimeError as e:
+        sys.exit(str(e))
+    return create_engine(url, fast_executemany=True)
 
 
 def export_table(engine, table: str, out_path: Path):
